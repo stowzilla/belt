@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- **A model can choose a GSI's projection.** An `indexes(...)` entry takes
+  `projection: :keys_only` or `projection: { include: %w[warnTurn] }`, and
+  `belt setup tables` writes `projection_type = "KEYS_ONLY"` / `"INCLUDE"` (with
+  `non_key_attributes`) instead of always `"ALL"`. `belt generate index` takes
+  `--projection keys_only|all|include:a,b`. `ALL` stays the default, so existing
+  apps regenerate the same file. A narrower index stops every write to a row from
+  rewriting its full copy in the index; queries on it return only the projected
+  attributes, so read the rest with `find`. A projection the generator can't read
+  aborts instead of falling back to `ALL`, and a regen that would turn a
+  hand-set `KEYS_ONLY`/`INCLUDE` back into `ALL` is treated like a dropped GSI
+  (prompt, or skip on generator sync). See `belt explain models`.
+
 ### Security
 
 - **A deployed stack no longer puts exception details in error responses.** A

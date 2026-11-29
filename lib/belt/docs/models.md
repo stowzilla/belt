@@ -91,6 +91,50 @@ Post.where(
 )
 ```
 
+### Declaring Indexes
+
+`belt setup tables` writes `infrastructure/modules/app/dynamodb.tf` from your
+models. Declare each GSI with `indexes(...)`, using DynamoDB attribute names:
+
+```ruby
+class Match < ApplicationRecord
+  indexes(
+    'PlayerIndex'  => { partition_key: 'playerId', sort_key: 'createdAt' },
+    'WarningIndex' => { partition_key: 'warnDue', sort_key: 'warnAt', projection: :keys_only },
+    'TurnIndex'    => { partition_key: 'turnDue', projection: { include: %w[warnTurn] } }
+  )
+end
+```
+
+`projection:` picks which attributes DynamoDB copies into the index:
+
+| Value | Terraform | Index holds |
+|-------|-----------|-------------|
+| omitted or `:all` | `projection_type = "ALL"` | the whole row |
+| `:keys_only` | `projection_type = "KEYS_ONLY"` | table key (`id`) + index keys |
+| `{ include: %w[a b] }` | `projection_type = "INCLUDE"` + `non_key_attributes` | keys + the listed attributes |
+
+With `ALL`, every write to a row in the index rewrites its index copy, even when
+no index key changed. A sparse index that only a sweep reads usually needs keys
+only. The catch: a query on a `KEYS_ONLY` or `INCLUDE` index returns records with
+just those attributes set. Read anything else with a `find` per hit:
+
+```ruby
+Match.where(warn_due: 'Y', index: 'WarningIndex').each do |hit|
+  match = Match.find(hit.id)   # GetItem for the full row
+end
+```
+
+Changing a projection on an existing table makes Terraform delete and rebuild
+that GSI. Queries against it fail until the backfill finishes.
+
+`belt generate index` takes the same choice: `--projection keys_only`,
+`--projection all` (default), or `--projection include:warnTurn,seatId`.
+
+If `dynamodb.tf` has a projection the models don't declare (a hand edit),
+`belt setup tables` won't silently put it back to `ALL`: it asks first, and the
+automatic sync after a generator skips the write.
+
 ### Count and Existence
 
 ```ruby
