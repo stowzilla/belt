@@ -85,7 +85,9 @@ module Belt
             sort_key = args[i]
           when '--projection'
             i += 1
-            projection = args[i]
+            projection = args[i] || abort('Error: --projection needs a value (keys_only, all, or include:a,b)')
+          when /\A--projection=(.*)\z/
+            projection = Regexp.last_match(1)
           end
           i += 1
         end
@@ -102,7 +104,7 @@ module Belt
         return nil if value.nil?
 
         GsiProjection.from_cli(value, index_name)
-      rescue ArgumentError => e
+      rescue GsiProjection::Error => e
         abort "Error: #{e.message}"
       end
 

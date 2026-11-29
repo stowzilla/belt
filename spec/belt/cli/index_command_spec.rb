@@ -43,6 +43,21 @@ RSpec.describe Belt::CLI::IndexCommand do
     expect(warning_gsi).to include('non_key_attributes = ["warnTurn", "seatId"]')
   end
 
+  it 'camelCases include attributes like the key options' do
+    generate('--projection', 'include:warn_turn')
+    expect(warning_gsi).to include('non_key_attributes = ["warnTurn"]')
+  end
+
+  it 'accepts --projection=value' do
+    generate('--projection=keys_only')
+    expect(warning_gsi).to include('projection_type = "KEYS_ONLY"')
+  end
+
+  it 'aborts when --projection has no value' do
+    expect { described_class.run(%w[matches WarningIndex -p warn_due --projection]) }
+      .to raise_error(SystemExit).and output(/--projection needs a value/).to_stderr
+  end
+
   it 'aborts on an include projection with no attributes' do
     expect { described_class.run(%w[matches WarningIndex -p warn_due --projection include]) }
       .to raise_error(SystemExit).and output(/needs at least one attribute/).to_stderr

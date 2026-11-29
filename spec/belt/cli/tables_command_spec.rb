@@ -289,11 +289,21 @@ RSpec.describe Belt::CLI::TablesCommand do
         expect(gsi('WarningIndex')).to include('non_key_attributes = ["warnTurn"]')
       end
 
-      it 'aborts on a projection it cannot read instead of writing ALL' do
+      it 'aborts an explicit run on a projection it cannot read instead of writing ALL' do
+        write_match_model(', projection: :everything')
+
+        expect { described_class.new.run }
+          .to raise_error(SystemExit)
+          .and output(%r{lambda/models/match.rb: WarningIndex: unknown projection "everything"}).to_stderr
+        expect(File).not_to exist(tf_path)
+      end
+
+      it 'skips the write on a generator sync instead of aborting the generator' do
         write_match_model(', projection: :everything')
 
         expect { described_class.new(quiet: true).run }
-          .to raise_error(SystemExit).and output(/WarningIndex: unknown projection "everything"/).to_stderr
+          .to output(/skipped dynamodb.tf — .*unknown projection "everything"/).to_stdout
+        expect(File).not_to exist(tf_path)
       end
 
       context 'when dynamodb.tf has a hand-tuned KEYS_ONLY index' do

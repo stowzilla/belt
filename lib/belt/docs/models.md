@@ -106,6 +106,9 @@ class Match < ApplicationRecord
 end
 ```
 
+Write lists with brackets (`%w[a b]`, `['a']`), not parentheses: the generator
+reads `indexes(...)` as text and stops at the first `)`.
+
 `projection:` picks which attributes DynamoDB copies into the index:
 
 | Value | Terraform | Index holds |

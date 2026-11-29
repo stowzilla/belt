@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative '../inflector'
+
 module Belt
   module CLI
     # Which attributes a GSI copies from the base table. Shared by `belt setup tables`
@@ -11,6 +13,8 @@ module Belt
     #   { type: 'INCLUDE', non_key_attributes: ['warnTurn'] }
     module GsiProjection
       TYPES = %w[ALL KEYS_ONLY INCLUDE].freeze
+
+      class Error < ArgumentError; end
 
       module_function
 
@@ -29,28 +33,28 @@ module Belt
           return build('include', list_items(match[1]), index_name)
         end
 
-        raise ArgumentError, "#{index_name}: can't read projection. Use projection: :keys_only, " \
-                             ':all, or { include: %w[attrA attrB] }'
+        raise Error, "#{index_name}: can't read projection. Use projection: :keys_only, " \
+                     ':all, or { include: %w[attrA attrB] }'
       end
 
-      # `--projection keys_only`, `--projection all`, `--projection include:a,b`
+      # `--projection keys_only`, `--projection all`, `--projection include:a,b`.
+      # Attribute names are camelCased like the CLI's --partition-key/--sort-key.
       def from_cli(value, index_name)
         type, attrs = value.to_s.split(':', 2)
-        build(type, attrs.to_s.split(',').map(&:strip).reject(&:empty?), index_name)
+        attrs = attrs.to_s.split(',').map(&:strip).reject(&:empty?)
+        build(type, attrs.map { |a| Belt::Inflector.camelize_lower(a) }, index_name)
       end
 
       def build(type, attrs, index_name)
         type = type.to_s.upcase
         unless TYPES.include?(type)
-          raise ArgumentError, "#{index_name}: unknown projection #{type.downcase.inspect} " \
-                               '(expected keys_only, all, or include)'
+          raise Error, "#{index_name}: unknown projection #{type.downcase.inspect} " \
+                       '(expected keys_only, all, or include)'
         end
         if type == 'INCLUDE' && attrs.empty?
-          raise ArgumentError, "#{index_name}: an include projection needs at least one attribute"
+          raise Error, "#{index_name}: an include projection needs at least one attribute"
         end
-        if type != 'INCLUDE' && attrs.any?
-          raise ArgumentError, "#{index_name}: only an include projection takes attributes"
-        end
+        raise Error, "#{index_name}: only an include projection takes attributes" if type != 'INCLUDE' && attrs.any?
 
         return nil if type == 'ALL'
 

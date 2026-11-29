@@ -43,6 +43,8 @@ module Belt
         return unless validate!
 
         models = parse_models
+        return unless models
+
         if models.empty?
           puts "No models found in #{MODELS_DIR}/" unless @quiet
           return
@@ -76,6 +78,18 @@ module Belt
                          .sort
 
         model_files.filter_map { |f| parse_model_file(f) }
+      rescue GsiProjection::Error => e
+        unreadable_model(e.message)
+      end
+
+      # A projection the generator can't read must not quietly become ALL — that's
+      # the silent revert this option exists to stop. Leave dynamodb.tf alone: abort
+      # an explicit run, and skip (don't kill the generator) on an auto-sync.
+      def unreadable_model(message)
+        abort "Error: #{message}" unless @quiet
+
+        puts "  ⚠ skipped dynamodb.tf — #{message}"
+        nil
       end
 
       # Parse a model file to extract its name and index declarations.
@@ -91,7 +105,7 @@ module Belt
         model_name = Belt::Inflector.underscore(class_name)
 
         # Extract indexes() declaration
-        indexes = extract_indexes(content)
+        indexes = extract_indexes(content, file_path)
 
         # cognito_authenticatable installs a GSI without an indexes() call
         indexes += extract_cognito_indexes(content)
@@ -114,7 +128,7 @@ module Belt
         match[1] ? Belt::Inflector.camelize_lower(match[1]) : match[2]
       end
 
-      def extract_indexes(content)
+      def extract_indexes(content, file_path = nil)
         indexes = []
 
         # Match the indexes() DSL: indexes('Name' => { partition_key: 'pk' }, ...)
@@ -132,18 +146,16 @@ module Belt
           next unless partition_key
 
           indexes << { name: name, partition_key: partition_key, sort_key: sort_key,
-                       projection: model_projection(opts, name) }
+                       projection: model_projection(opts, name, file_path) }
         end
 
         indexes
       end
 
-      # A projection the generator can't read must not quietly become ALL — that's
-      # the silent revert this option exists to stop.
-      def model_projection(opts, index_name)
+      def model_projection(opts, index_name, file_path)
         GsiProjection.from_model_options(opts, index_name)
-      rescue ArgumentError => e
-        abort "Error: #{e.message} (in #{MODELS_DIR}/)"
+      rescue GsiProjection::Error => e
+        raise GsiProjection::Error, [file_path, e.message].compact.join(': ')
       end
 
       # `cognito_authenticatable` installs an EmailIndex GSI without the model ever
