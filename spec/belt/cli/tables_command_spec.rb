@@ -246,5 +246,89 @@ RSpec.describe Belt::CLI::TablesCommand do
         expect { described_class.new(quiet: true).run }.to output(/ttl on "expiresAt"/).to_stdout
       end
     end
+
+    context 'with a projection on an indexes() entry' do
+      let(:tf_path) { File.join(@project_dir, 'infrastructure/modules/app/dynamodb.tf') }
+
+      def write_match_model(options)
+        File.write(File.join(@project_dir, 'lambda/models/match.rb'), <<~RUBY)
+          class Match < ApplicationRecord
+            indexes(
+              'WarningIndex' => { partition_key: 'warnDue', sort_key: 'warnAt'#{options} },
+              'PlayerIndex' => { partition_key: 'playerId' }
+            )
+          end
+        RUBY
+      end
+
+      def gsi(name)
+        File.read(tf_path)[/global_secondary_index \{\n    name            = "#{name}".*?\n  \}/m]
+      end
+
+      it 'writes KEYS_ONLY for projection: :keys_only' do
+        write_match_model(', projection: :keys_only')
+        described_class.new(quiet: true).run
+
+        expect(gsi('WarningIndex')).to include('projection_type = "KEYS_ONLY"')
+        expect(gsi('PlayerIndex')).to include('projection_type = "ALL"')
+      end
+
+      it 'writes INCLUDE and non_key_attributes for projection: { include: [...] }' do
+        write_match_model(', projection: { include: %w[warnTurn seatId] }')
+        described_class.new(quiet: true).run
+
+        expect(gsi('WarningIndex')).to include('projection_type = "INCLUDE"')
+        expect(gsi('WarningIndex')).to include('non_key_attributes = ["warnTurn", "seatId"]')
+        expect(gsi('PlayerIndex')).to include('projection_type = "ALL"')
+      end
+
+      it 'accepts a bracketed include list' do
+        write_match_model(", projection: { include: ['warnTurn'] }")
+        described_class.new(quiet: true).run
+
+        expect(gsi('WarningIndex')).to include('non_key_attributes = ["warnTurn"]')
+      end
+
+      it 'aborts an explicit run on a projection it cannot read instead of writing ALL' do
+        write_match_model(', projection: :everything')
+
+        expect { described_class.new.run }
+          .to raise_error(SystemExit)
+          .and output(%r{lambda/models/match.rb: WarningIndex: unknown projection "everything"}).to_stderr
+        expect(File).not_to exist(tf_path)
+      end
+
+      it 'skips the write on a generator sync instead of aborting the generator' do
+        write_match_model(', projection: :everything')
+
+        expect { described_class.new(quiet: true).run }
+          .to output(/skipped dynamodb.tf — .*unknown projection "everything"/).to_stdout
+        expect(File).not_to exist(tf_path)
+      end
+
+      context 'when dynamodb.tf has a hand-tuned KEYS_ONLY index' do
+        before do
+          write_match_model('')
+          described_class.new(quiet: true).run
+          tuned = gsi('WarningIndex').sub('projection_type = "ALL"', 'projection_type = "KEYS_ONLY"')
+          File.write(tf_path, File.read(tf_path).sub(gsi('WarningIndex'), tuned))
+        end
+
+        it 'refuses to revert it to ALL on a quiet sync' do
+          before = File.read(tf_path)
+
+          expect { described_class.new(quiet: true).run }
+            .to output(/KEYS_ONLY projection on GSI "WarningIndex" on table "matches" \(would become ALL\)/).to_stdout
+          expect(File.read(tf_path)).to eq(before)
+        end
+
+        it 'regenerates cleanly once the model declares it' do
+          write_match_model(', projection: :keys_only')
+
+          expect { described_class.new(quiet: true).run }.not_to output(/would DROP|skipped/).to_stdout
+          expect(gsi('WarningIndex')).to include('projection_type = "KEYS_ONLY"')
+        end
+      end
+    end
   end
 end

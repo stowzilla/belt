@@ -2,6 +2,7 @@
 
 require_relative 'env_resolver'
 require_relative 'terraform_command'
+require_relative 'gsi_projection'
 require_relative '../inflector'
 
 module Belt
@@ -42,6 +43,8 @@ module Belt
         return unless validate!
 
         models = parse_models
+        return unless models
+
         if models.empty?
           puts "No models found in #{MODELS_DIR}/" unless @quiet
           return
@@ -75,6 +78,18 @@ module Belt
                          .sort
 
         model_files.filter_map { |f| parse_model_file(f) }
+      rescue GsiProjection::Error => e
+        unreadable_model(e.message)
+      end
+
+      # A projection the generator can't read must not quietly become ALL — that's
+      # the silent revert this option exists to stop. Leave dynamodb.tf alone: abort
+      # an explicit run, and skip (don't kill the generator) on an auto-sync.
+      def unreadable_model(message)
+        abort "Error: #{message}" unless @quiet
+
+        puts "  ⚠ skipped dynamodb.tf — #{message}"
+        nil
       end
 
       # Parse a model file to extract its name and index declarations.
@@ -90,7 +105,7 @@ module Belt
         model_name = Belt::Inflector.underscore(class_name)
 
         # Extract indexes() declaration
-        indexes = extract_indexes(content)
+        indexes = extract_indexes(content, file_path)
 
         # cognito_authenticatable installs a GSI without an indexes() call
         indexes += extract_cognito_indexes(content)
@@ -113,7 +128,7 @@ module Belt
         match[1] ? Belt::Inflector.camelize_lower(match[1]) : match[2]
       end
 
-      def extract_indexes(content)
+      def extract_indexes(content, file_path = nil)
         indexes = []
 
         # Match the indexes() DSL: indexes('Name' => { partition_key: 'pk' }, ...)
@@ -123,16 +138,24 @@ module Belt
 
         index_content = index_block[1]
 
-        # Parse each index entry: 'IndexName' => { partition_key: 'key', sort_key: 'key' }
-        index_content.scan(/'([^']+)'\s*=>\s*\{([^}]+)\}/) do |name, opts|
+        # Parse each index entry: 'IndexName' => { partition_key: 'key', sort_key: 'key' }.
+        # The options may hold one nested hash: projection: { include: %w[a b] }.
+        index_content.scan(/'([^']+)'\s*=>\s*\{((?:[^{}]|\{[^{}]*\})*)\}/) do |name, opts|
           partition_key = opts.match(/partition_key:\s*'([^']+)'/)&.captures&.first
           sort_key = opts.match(/sort_key:\s*'([^']+)'/)&.captures&.first
           next unless partition_key
 
-          indexes << { name: name, partition_key: partition_key, sort_key: sort_key }
+          indexes << { name: name, partition_key: partition_key, sort_key: sort_key,
+                       projection: model_projection(opts, name, file_path) }
         end
 
         indexes
+      end
+
+      def model_projection(opts, index_name, file_path)
+        GsiProjection.from_model_options(opts, index_name)
+      rescue GsiProjection::Error => e
+        raise GsiProjection::Error, [file_path, e.message].compact.join(': ')
       end
 
       # `cognito_authenticatable` installs an EmailIndex GSI without the model ever
@@ -228,10 +251,35 @@ module Belt
           old_gsis = gsi_names(existing_content, label)
           new_gsis = gsi_names(new_content, label)
           dropped.concat((old_gsis - new_gsis).map { |gsi| "GSI \"#{gsi}\" on table \"#{label}\"" })
+          dropped.concat(reverted_projections(existing_content, new_content, label))
           dropped.concat(dropped_table_settings(existing_content, new_content, label))
         end
 
         dropped
+      end
+
+      # A GSI hand-tuned to KEYS_ONLY or INCLUDE that the regen would put back to ALL.
+      # The index survives, so the name check above misses it, but every write to the
+      # table starts paying for the full copy again.
+      def reverted_projections(existing_content, new_content, label)
+        old_types = gsi_projection_types(existing_content, label)
+        new_types = gsi_projection_types(new_content, label)
+
+        old_types.filter_map do |gsi, type|
+          next if type == 'ALL' || new_types[gsi] != 'ALL'
+
+          "#{type} projection on GSI \"#{gsi}\" on table \"#{label}\" (would become ALL)"
+        end
+      end
+
+      # GSI name → projection_type for every GSI in the given table's block.
+      def gsi_projection_types(content, label)
+        block = table_block(content, label)
+        return {} unless block
+
+        block.scan(/global_secondary_index\s*\{([^}]*)\}/m).to_h do |(body)|
+          [body[/name\s*=\s*"([^"]+)"/, 1], body[/projection_type\s*=\s*"([^"]+)"/, 1]]
+        end
       end
 
       # Nested blocks (`ttl`, `server_side_encryption`, …) and settings (`stream_enabled`,
@@ -346,8 +394,8 @@ module Belt
         puts "\n⚠ Regenerating #{dest} would DROP infrastructure not derived from your models:"
         dropped.each { |d| puts "    • #{d}" }
         puts "\n  This usually means a table, GSI, or setting (e.g. ttl) was added to dynamodb.tf by hand."
-        puts '  Belt only tracks what it can read from lambda/models/*.rb (indexes, belongs_to,'
-        puts '  cognito_authenticatable, ttl_attribute),'
+        puts '  Belt only tracks what it can read from lambda/models/*.rb (indexes and their'
+        puts '  projection:, belongs_to, cognito_authenticatable, ttl_attribute),'
         puts '  so a hand-added definition is invisible to the generator and gets overwritten.'
       end
 
@@ -430,7 +478,7 @@ module Belt
           lines << "    name            = \"#{idx[:name]}\""
           lines << "    hash_key        = \"#{idx[:partition_key]}\""
           lines << "    range_key       = \"#{idx[:sort_key]}\"" if idx[:sort_key]
-          lines << '    projection_type = "ALL"'
+          lines.concat(GsiProjection.hcl_lines(idx[:projection]))
           lines << '  }'
         end
 

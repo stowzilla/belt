@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'tables_command'
+require_relative 'gsi_projection'
 require_relative '../inflector'
 
 module Belt
@@ -28,6 +29,7 @@ module Belt
       def self.usage
         <<~USAGE
           Usage: belt generate index <table> <IndexName> --partition-key <key> [--sort-key <key>]
+                                     [--projection keys_only|all|include:attrA,attrB]
                  belt destroy index <table> <IndexName>
 
           Add or remove a Global Secondary Index (GSI) from dynamodb.tf.
@@ -35,7 +37,13 @@ module Belt
           Examples:
             belt generate index messages ConversationIndex --partition-key conversation_id
             belt generate index messages RecentByUserIndex --partition-key user_id --sort-key created_at
+            belt generate index matches WarningIndex -p warn_due -s warn_at --projection keys_only
             belt destroy index messages ConversationIndex
+
+          --projection defaults to all. keys_only copies only the keys into the index;
+          include:a,b also copies the named attributes (DynamoDB names, e.g. warnTurn).
+          A narrower projection makes writes cheaper, but reading any other attribute
+          of a hit needs a GetItem on the table.
 
           Note: After modifying indexes, run `belt deploy` to apply changes to AWS.
                 Adding a GSI to an existing table takes ~5-10 minutes (AWS limitation).
@@ -43,8 +51,8 @@ module Belt
       end
 
       def self.add(args)
-        table, index_name, partition_key, sort_key = parse_add_args(args)
-        new(table, index_name, partition_key: partition_key, sort_key: sort_key).add
+        table, index_name, partition_key, sort_key, projection = parse_add_args(args)
+        new(table, index_name, partition_key: partition_key, sort_key: sort_key, projection: projection).add
       end
 
       def self.remove(args)
@@ -64,6 +72,7 @@ module Belt
         index_name = args.shift
         partition_key = nil
         sort_key = nil
+        projection = nil
 
         i = 0
         while i < args.length
@@ -74,6 +83,11 @@ module Belt
           when '--sort-key', '-s'
             i += 1
             sort_key = args[i]
+          when '--projection'
+            i += 1
+            projection = args[i] || abort('Error: --projection needs a value (keys_only, all, or include:a,b)')
+          when /\A--projection=(.*)\z/
+            projection = Regexp.last_match(1)
           end
           i += 1
         end
@@ -83,14 +97,23 @@ module Belt
                 'Example: belt generate index messages ConversationIndex --partition-key conversation_id'
         end
 
-        [table, index_name, partition_key, sort_key]
+        [table, index_name, partition_key, sort_key, parse_projection(projection, index_name)]
       end
 
-      def initialize(table, index_name, partition_key: nil, sort_key: nil)
+      def self.parse_projection(value, index_name)
+        return nil if value.nil?
+
+        GsiProjection.from_cli(value, index_name)
+      rescue GsiProjection::Error => e
+        abort "Error: #{e.message}"
+      end
+
+      def initialize(table, index_name, partition_key: nil, sort_key: nil, projection: nil)
         @table = table
         @index_name = index_name
         @partition_key = partition_key
         @sort_key = sort_key
+        @projection = projection
       end
 
       def add
@@ -156,7 +179,7 @@ module Belt
         lines << "    name            = \"#{@index_name}\""
         lines << "    hash_key        = \"#{dynamo_pk}\""
         lines << "    range_key       = \"#{dynamo_sk}\"" if dynamo_sk
-        lines << '    projection_type = "ALL"'
+        lines.concat(GsiProjection.hcl_lines(@projection))
         lines << '  }'
         lines.join("\n")
       end

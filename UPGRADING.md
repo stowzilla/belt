@@ -5,7 +5,7 @@ change list, see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
-## Deployed stacks don't return exception details (unreleased)
+## Deployed stacks don't return exception details (0.6.13)
 
 Security hardening. A 500 from a deployed stack whose `ENVIRONMENT` started with
 `dev` used to carry the exception class, message and backtrace. Now a function
