@@ -4,6 +4,7 @@ require 'json'
 require 'shellwords'
 require 'open3'
 require_relative 'app_detection'
+require_relative 'deploy_lock'
 require_relative 'env_resolver'
 require_relative 'environment_config'
 require_relative 'frontend_env_map'
@@ -72,16 +73,32 @@ module Belt
         load_and_apply_env_config!
         validate!
         puts "━━━ #{@frontend.label} (#{@frontend.path}/) ━━━"
-        build_frontend
-        sync_to_s3
-        publish_routes
-        invalidate_cloudfront
+        with_deploy_locks do
+          build_frontend
+          sync_to_s3
+          publish_routes
+          invalidate_cloudfront
+        end
         url = fetch_frontend_url
         puts "\n✅ #{@frontend.label.capitalize} deployed to #{@env}!"
         puts "   #{url}" if url
       end
 
       private
+
+      # Two deploys at once used to wreck each other. The build happens in place,
+      # so two envs deploying from one checkout share node_modules/ and dist/
+      # (prod uploaded dev's build). Two deploys to one env interleave their S3
+      # syncs, and one run's --delete removes the other's assets (blank page).
+      # A second deploy now waits for the first on either collision.
+      def with_deploy_locks(&)
+        checkout = File.realpath(@frontend.path)
+        DeployLock.hold("checkout:#{checkout}",
+                        "⏳ Another deploy is building #{@frontend.path}/ in this checkout; waiting for it...") do
+          DeployLock.hold("target:#{@app_name}:#{@env}:#{@frontend.name}",
+                          "⏳ Another deploy of #{@frontend.label} to #{@env} is running; waiting for it...", &)
+        end
+      end
 
       # Load infrastructure/<env>/belt.rb and apply its aws_profile + env vars
       # to the current process. Without this, `terraform output` can't reach the
@@ -148,12 +165,9 @@ module Belt
         dist_prefix = dist.end_with?('/') ? dist : "#{dist}/"
         pages = prerendered_pages(dist)
 
-        # Hashed assets get immutable cache headers. Prerendered page keys are
-        # excluded so --delete doesn't remove them before they're re-uploaded.
-        run!('aws', 's3', 'sync', dist_prefix, "s3://#{bucket}", '--delete',
-             '--size-only', '--cache-control', 'public, max-age=31536000, immutable',
-             *[*REVALIDATED_FILES, PAGES_MANIFEST, FrontendRoutes::MANIFEST].flat_map { |f| ['--exclude', f] },
-             *pages.keys.flat_map { |key| ['--exclude', key] })
+        # Hashed assets get immutable cache headers. No --delete yet: the live
+        # index.html still points at the old bundle until the new one is up.
+        sync_assets(dist_prefix, bucket, pages)
 
         index = File.join(dist, 'index.html')
         abort "Error: #{index} not found after build." unless File.exist?(index)
@@ -164,6 +178,17 @@ module Belt
              *REVALIDATED_FILES.flat_map { |f| ['--include', f] })
 
         upload_prerendered_pages(dist, bucket, pages)
+
+        # Only now prune assets the new HTML no longer references.
+        sync_assets(dist_prefix, bucket, pages, '--delete')
+      end
+
+      # Prerendered page keys are excluded so --delete doesn't remove them.
+      def sync_assets(dist_prefix, bucket, pages, *extra)
+        run!('aws', 's3', 'sync', dist_prefix, "s3://#{bucket}", *extra,
+             '--size-only', '--cache-control', 'public, max-age=31536000, immutable',
+             *[*REVALIDATED_FILES, PAGES_MANIFEST, FrontendRoutes::MANIFEST].flat_map { |f| ['--exclude', f] },
+             *pages.keys.flat_map { |key| ['--exclude', key] })
       end
 
       # The prerender step writes dist/.belt-pages.json mapping each page's S3 key

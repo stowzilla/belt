@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.14
+
+### Fixed
+
+- **Two `belt deploy frontend` runs at once no longer wreck each other.** The
+  build runs in place, so dev and prod deploying from one checkout shared
+  `node_modules/` and `dist/`, and prod could upload dev's build. Two deploys to
+  the same env interleaved their S3 syncs, and one run's `--delete` removed the
+  other's bundle, which left a blank page (`index.html` pointing at a missing
+  JS file). A second deploy now waits, printing `⏳ … waiting for it...`, on a
+  per-checkout lock and a per-app/env/frontend lock. These are `flock`s in the
+  system temp dir, and the OS releases them when the process exits.
+- Frontend deploys upload new assets first, then the HTML, and only then delete
+  old assets. Previously the old assets were deleted before the new
+  `index.html` went up, so the live page briefly pointed at a missing bundle.
+
 ## 0.6.13
 
 ### Added
