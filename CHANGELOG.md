@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`config.after_deploy "<command>"` in `infrastructure/<env>/belt.rb`** runs a
+  shell command after a successful `belt deploy <env>` (or `--rebuild`), with
+  `BELT_ENV` set and the project root as the working directory. It can be
+  repeated. Hooks are skipped when the apply isn't confirmed or migrations fail,
+  and a failing hook warns without changing the deploy's exit status.
+
 ## 0.6.14
 
 ### Fixed

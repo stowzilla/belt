@@ -5,7 +5,7 @@ require_relative 'backup_config'
 module Belt
   module CLI
     class EnvironmentConfig
-      attr_reader :aws_profile, :env_vars, :backup_config
+      attr_reader :aws_profile, :env_vars, :backup_config, :after_deploy_hooks
 
       # Load environment config from infrastructure/<env>/belt.rb
       # Returns an EnvironmentConfig instance (never nil — unconfigured is valid)
@@ -25,6 +25,7 @@ module Belt
         @aws_profile = nil
         @env_vars = {}
         @backup_config = BackupConfig.new
+        @after_deploy_hooks = []
       end
 
       def aws_profile?
@@ -33,6 +34,10 @@ module Belt
 
       def env_vars?
         @env_vars.any?
+      end
+
+      def after_deploy_hooks?
+        @after_deploy_hooks.any?
       end
 
       def backups?
@@ -83,6 +88,12 @@ module Belt
 
         def aws_profile=(profile)
           @config.instance_variable_set(:@aws_profile, profile.to_s)
+        end
+
+        # Shell command to run after a successful `belt deploy <env>`.
+        # May be called multiple times; commands run in declaration order.
+        def after_deploy(command)
+          @config.after_deploy_hooks << command.to_s
         end
 
         def env(&)

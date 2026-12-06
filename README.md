@@ -668,6 +668,19 @@ end
 
 This enables DynamoDB snapshots for all tables with 90-day retention.
 
+### After-deploy hooks
+
+Run shell commands after a successful `belt deploy <env>` (or `--rebuild`) from the same file:
+
+```ruby
+# infrastructure/prod/belt.rb
+Belt.configure do |config|
+  config.after_deploy "brainiac fizzy deployed my-app" unless ENV["CI"]
+end
+```
+
+Commands run in order from the project root with `BELT_ENV=<env>`. They are skipped if the apply isn't confirmed or migrations fail, and a failing hook only prints a warning; it never changes the deploy's exit status.
+
 ### CLI Flags
 
 | Flag | Description |
