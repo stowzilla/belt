@@ -156,6 +156,24 @@ end
 Backups run automatically before each deploy (DynamoDB snapshots, Cognito
 exports, S3 syncs). See `belt explain backups` for full documentation.
 
+## After-Deploy Hooks
+
+Run shell commands after a successful deploy by declaring them in
+`infrastructure/<env>/belt.rb`:
+
+```ruby
+Belt.configure do |config|
+  config.after_deploy "brainiac fizzy deployed my-app" unless ENV["CI"]
+end
+```
+
+`after_deploy` can be called more than once; commands run in order from the
+project root with `BELT_ENV=<env>` set. Hooks run after `belt deploy <env>` and
+`belt deploy <env> --rebuild` finish applying and migrating, and are skipped if
+the apply wasn't confirmed or migrations failed. They don't run for
+`--backup-only` or `belt deploy frontend`. A hook that fails prints a warning
+and the next one runs; it never changes the deploy's exit status.
+
 ## Data Migrations
 
 After terraform apply (and the nested-env data copy), `belt deploy` runs any

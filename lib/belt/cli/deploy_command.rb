@@ -213,6 +213,9 @@ module Belt
 
         deploy_frontend_if_exists
 
+        run_after_deploy_hooks if migrations_ok
+        puts '  ⚠ Skipped after_deploy hooks because migrations failed.' if !migrations_ok && hooks_configured?
+
         puts "\n   Run `belt server` to view your app locally (auto-connects to the deployed API)."
         exit 1 unless migrations_ok
       end
@@ -256,7 +259,10 @@ module Belt
         ensure_lockfile_consistent!
         generate_routes(lambda_dir)
         build_and_deploy(lambda_dir, function_name)
-        exit 1 unless run_migrations
+        migrations_ok = run_migrations
+        run_after_deploy_hooks if migrations_ok
+        puts '  ⚠ Skipped after_deploy hooks because migrations failed.' if !migrations_ok && hooks_configured?
+        exit 1 unless migrations_ok
       end
 
       private
@@ -265,6 +271,24 @@ module Belt
         @env_config = EnvironmentConfig.load(@env, infra_dir: @infra_dir)
         @env_config.apply!
         print_env_config_info
+      end
+
+      def hooks_configured?
+        @env_config&.after_deploy_hooks?
+      end
+
+      # Runs the commands declared with `config.after_deploy` in
+      # infrastructure/<env>/belt.rb. The deploy has already succeeded, so a
+      # failing hook only warns; it never changes the exit status.
+      def run_after_deploy_hooks
+        return unless hooks_configured?
+
+        puts "\n━━━ after_deploy hooks ━━━"
+        @env_config.after_deploy_hooks.each do |hook|
+          puts "  → #{hook}"
+          ok = system({ 'BELT_ENV' => @env }, hook, chdir: @project_root)
+          puts "  ⚠ after_deploy hook failed: #{hook}" unless ok
+        end
       end
 
       def print_env_config_info

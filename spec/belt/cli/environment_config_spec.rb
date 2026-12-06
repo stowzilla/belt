@@ -121,3 +121,28 @@ RSpec.describe Belt::CLI::EnvironmentConfig do
     end
   end
 end
+
+RSpec.describe Belt::CLI::EnvironmentConfig, 'after_deploy DSL' do
+  def load_config(content)
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, 'prod'))
+      File.write(File.join(dir, 'prod', 'belt.rb'), content)
+      described_class.load('prod', infra_dir: dir)
+    end
+  end
+
+  it 'defaults to no hooks' do
+    expect(described_class.new.after_deploy_hooks).to eq([])
+  end
+
+  it 'accumulates hooks in order' do
+    config = load_config(<<~RUBY)
+      Belt.configure do |config|
+        config.after_deploy "echo one"
+        config.after_deploy "echo two"
+      end
+    RUBY
+    expect(config.after_deploy_hooks).to eq(['echo one', 'echo two'])
+    expect(config.after_deploy_hooks?).to be true
+  end
+end
