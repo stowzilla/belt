@@ -174,7 +174,8 @@ module Belt
         end
 
         abort "✗ Could not read the terraform output #{output} for #{@env}.\n  " \
-              "Deploy it first (`belt deploy #{@env}`), or pass --pool-id."
+              "Deploy it first (`belt deploy #{@env}`), run `belt init #{@env}` if this checkout " \
+              'has not been initialised, or pass --pool-id.'
       end
 
       # `belt g auth web mobile` names its outputs cognito_user_pool_id-web, -mobile.
