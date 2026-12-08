@@ -25,9 +25,24 @@ module Belt
         signup = args.delete('--signup')
         ses_email = args.delete('--ses-email')
         frontend_name = FrontendRegistry.extract_flag!(args, '--frontend')
+        groups = parse_groups(FrontendRegistry.extract_flag!(args, '--groups'))
         pools = parse_pools(args)
 
-        new(pools: pools, force: force, signup: signup, ses_email: ses_email, frontend_name: frontend_name).generate
+        new(pools: pools, force: force, signup: signup, ses_email: ses_email, frontend_name: frontend_name,
+            groups: groups).generate
+      end
+
+      # `--groups admins,fulfillment` → Cognito group names, in the order given (which
+      # becomes their precedence). The names go into Terraform and onto tokens as they
+      # are, so anything that isn't a plain name stops here rather than at `apply`.
+      def self.parse_groups(value)
+        names = value.to_s.split(',').map(&:strip).reject(&:empty?).uniq
+        bad = names.grep_v(/\A[A-Za-z0-9][A-Za-z0-9_-]*\z/)
+        return names if bad.empty?
+
+        puts "\n✗ Invalid group name: #{bad.join(', ')}"
+        puts '  Use letters, numbers, - and _ (e.g. --groups admins,fulfillment)'
+        exit 1
       end
 
       def self.destroy(_args)
@@ -44,6 +59,7 @@ module Belt
             --signup           Allow public user registration (generates frontend views)
             --ses-email        Use Amazon SES for emails (custom from address/domain)
             --frontend NAME    Target frontend when several exist
+            --groups A,B       Create these Cognito groups in each pool (roles by group)
             --force, -f        Overwrite existing cognito.tf (skip collision check)
 
           Arguments:
@@ -56,6 +72,7 @@ module Belt
             belt g auth --ses-email            # Custom email domain via SES
             belt g auth web                    # Named pool: "web"
             belt g auth web mobile             # Two pools
+            belt g auth --groups admins,fulfillment   # Pool plus two groups to gate actions on
             belt g auth --force                # Overwrite existing
 
           What this generates:
@@ -112,8 +129,9 @@ module Belt
       end
 
       def initialize(pools:, force: false, signup: false, ses_email: false, frontend_name: nil,
-                     skip_frontend_resolve: false)
+                     skip_frontend_resolve: false, groups: [])
         @pool_names = pools
+        @groups = groups
         @force = force
         @signup = signup
         @ses_email = ses_email
@@ -177,7 +195,20 @@ module Belt
         end
         puts "  #{step}. Deploy: belt deploy"
         step += 1
+        step = print_groups_step(step) if @groups.any?
         print_create_user_step(step) unless @signup
+      end
+
+      def print_groups_step(step_num)
+        puts "  #{step_num}. Gate actions on a group, and put people in one (Terraform makes the"
+        puts '     groups; who is in them is yours to manage):'
+        puts ''
+        puts "       require_cognito_group :#{@groups.first}   # in a controller"
+        puts ''
+        puts '       aws cognito-idp admin-add-user-to-group \\'
+        puts "         --user-pool-id <pool-id> --username your@email.com --group-name #{@groups.first}"
+        puts ''
+        step_num + 1
       end
 
       def print_create_user_step(step_num)

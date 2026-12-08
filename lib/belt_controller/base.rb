@@ -112,6 +112,7 @@ module BeltController
     rescue_from ArgumentError, with: :handle_argument_error
     rescue_from Belt::RecordNotFound, with: :handle_not_found
     rescue_from Belt::AuthenticationError, with: :handle_authentication_error
+    rescue_from Belt::Authentication::NotAuthorized, with: :handle_authorization_error
     rescue_from Belt::ActionNotFound, with: :handle_action_not_found
     rescue_from ActionController::ParameterMissing, with: :handle_parameter_missing
     rescue_from ActionController::UnpermittedParameters, with: :handle_unpermitted_parameters
@@ -265,6 +266,10 @@ module BeltController
 
     def handle_authentication_error(exception, _context = {})
       error_response(exception.message.to_s.empty? ? 'Authentication required' : exception.message, 401)
+    end
+
+    def handle_authorization_error(exception, _context = {})
+      error_response(exception.message.to_s.empty? ? 'Forbidden' : exception.message, 403)
     end
 
     def handle_parameter_missing(exception, _context = {})

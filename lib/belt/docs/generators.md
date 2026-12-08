@@ -77,6 +77,7 @@ Sets up Cognito authentication:
 ```bash
 belt generate auth
 belt g auth --provider cognito
+belt g auth --groups admins,fulfillment   # plus a Cognito group each, for roles by group
 ```
 
 ## Field Types

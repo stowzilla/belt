@@ -16,6 +16,19 @@ class SpecAuthGuardedController < BeltController::Base
   end
 end
 
+class SpecGroupGuardedController < BeltController::Base
+  require_cognito_group :admins, :fulfillment
+  require_cognito_group 'admins', only: %i[destroy]
+
+  def show
+    @ok = true
+  end
+
+  def destroy
+    @gone = true
+  end
+end
+
 RSpec.describe Belt::Authentication::Controller do
   let(:user_model) do
     Class.new do
@@ -53,6 +66,64 @@ RSpec.describe Belt::Authentication::Controller do
 
   def authorizer_event(claims)
     { 'requestContext' => { 'authorizer' => { 'claims' => claims } } }
+  end
+
+  describe 'roles by Cognito group' do
+    def call(action, claims)
+      event = claims ? authorizer_event(claims) : {}
+      response = controller(event, klass: SpecGroupGuardedController).dispatch(action)
+      [response[:statusCode], JSON.parse(response[:body])]
+    end
+
+    it 'knows whether the caller is in any of the groups, however API Gateway sent them' do
+      subject = controller(authorizer_event('sub' => 'abc', 'cognito:groups' => '[fulfillment, other]'))
+
+      expect(subject.cognito_group?(:admins, :fulfillment)).to be(true)
+      expect(subject.cognito_group?(%w[admins staff])).to be(false)
+      expect(controller({}).cognito_group?(:admins)).to be(false)
+    end
+
+    it 'lets a caller in one of the groups through' do
+      expect(call(:show, 'sub' => 'abc', 'cognito:groups' => ['fulfillment'])).to eq([200, { 'ok' => true }])
+    end
+
+    it 'is a 403 for a caller signed in but in none of the groups, and the action does not run' do
+      status, body = call(:show, 'sub' => 'abc', 'cognito:groups' => ['customers'])
+
+      expect(status).to eq(403)
+      expect(body).to eq('error' => 'Forbidden')
+    end
+
+    it 'is a 403 for a caller with no groups at all' do
+      expect(call(:show, 'sub' => 'abc').first).to eq(403)
+    end
+
+    it 'is a 401, not a 403, when nobody is signed in' do
+      expect(call(:show, nil).first).to eq(401)
+    end
+
+    it 'narrows one action with only:' do
+      expect(call(:destroy, 'sub' => 'abc', 'cognito:groups' => ['fulfillment']).first).to eq(403)
+      expect(call(:destroy, 'sub' => 'abc', 'cognito:groups' => ['admins'])).to eq([200, { 'gone' => true }])
+    end
+
+    it 'does not guard controllers that never declared it' do
+      response = controller(authorizer_event('sub' => 'abc'), klass: SpecAuthGuardedController).dispatch(:show)
+
+      expect(response[:statusCode]).to eq(200)
+    end
+
+    it 'refuses a declaration with no group' do
+      expect { Class.new(BeltController::Base) { require_cognito_group } }
+        .to raise_error(ArgumentError, /at least one group/)
+    end
+
+    it 'raises NotAuthorized from the instance guard, for an app to use in its own before_action' do
+      subject = controller(authorizer_event('sub' => 'abc', 'cognito:groups' => ['customers']))
+
+      expect { subject.require_cognito_group!(:admins) }.to raise_error(Belt::Authentication::NotAuthorized)
+      expect { controller({}).require_cognito_group!(:admins) }.to raise_error(Belt::Authentication::NotAuthenticated)
+    end
   end
 
   describe '#cognito_claims' do

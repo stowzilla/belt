@@ -90,6 +90,54 @@ RSpec.describe Belt::CLI::AuthCommand do
     end
   end
 
+  describe '.run with --groups' do
+    it 'creates a Cognito group for each name, in the order given' do
+      capture_output { described_class.run(['--groups', 'admins,order-fulfillment']) }
+
+      cognito_tf = File.read(File.join(module_dir, 'cognito.tf'))
+      expect(cognito_tf).to include('resource "aws_cognito_user_group" "admins"')
+      expect(cognito_tf).to include('resource "aws_cognito_user_group" "order_fulfillment"')
+      expect(cognito_tf).to include('name         = "order-fulfillment"')
+      expect(cognito_tf).to include('user_pool_id = aws_cognito_user_pool.main.id')
+      expect(cognito_tf.scan(/precedence   = (\d+)/).flatten).to eq(%w[1 2])
+    end
+
+    it 'takes --groups=a,b and leaves the group names out of the pool names' do
+      capture_output { described_class.run(['--groups=admins,staff']) }
+
+      cognito_tf = File.read(File.join(module_dir, 'cognito.tf'))
+      expect(cognito_tf).to include('resource "aws_cognito_user_pool" "main"')
+      expect(cognito_tf.scan('resource "aws_cognito_user_group"').size).to eq(2)
+    end
+
+    it 'creates the groups in every pool' do
+      capture_output { described_class.run(%w[web mobile --groups admins]) }
+
+      cognito_tf = File.read(File.join(module_dir, 'cognito.tf'))
+      expect(cognito_tf).to include('resource "aws_cognito_user_group" "web_admins"')
+      expect(cognito_tf).to include('resource "aws_cognito_user_group" "mobile_admins"')
+      expect(cognito_tf).to include('user_pool_id = aws_cognito_user_pool.mobile.id')
+    end
+
+    it 'says how to gate an action and add someone to a group' do
+      expect { described_class.run(['--groups', 'admins']) }
+        .to output(/require_cognito_group :admins.*admin-add-user-to-group/m).to_stdout
+    end
+
+    it 'refuses a name that is not a plain group name, before writing anything' do
+      expect do
+        expect { described_class.run(['--groups', 'admins,"; drop']) }.to raise_error(SystemExit)
+      end.to output(/Invalid group name/).to_stdout
+      expect(File).not_to exist(File.join(module_dir, 'cognito.tf'))
+    end
+
+    it 'writes no group without the flag' do
+      capture_output { described_class.run([]) }
+
+      expect(File.read(File.join(module_dir, 'cognito.tf'))).not_to include('aws_cognito_user_group')
+    end
+  end
+
   describe 'collision detection' do
     it 'exits if cognito.tf already exists' do
       File.write(File.join(module_dir, 'cognito.tf'), 'existing')

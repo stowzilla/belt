@@ -36,5 +36,10 @@ module Belt
     # A subclass of Belt::AuthenticationError so BeltController's existing
     # rescue_from mapping (401) applies without any app-level wiring.
     class NotAuthenticated < Belt::AuthenticationError; end
+
+    # Raised when the caller is signed in but their Cognito groups don't allow what
+    # they asked for — see Controller#require_cognito_group!. BeltController maps it
+    # to 403, where NotAuthenticated is 401: "we know who you are, and no".
+    class NotAuthorized < StandardError; end
   end
 end

@@ -139,6 +139,47 @@ aws cognito-idp admin-add-user-to-group \
   --user-pool-id <pool> --username <you> --group-name admins
 ```
 
+## Roles from Cognito groups
+
+Some apps need no user table at all: a handful of people, each either an admin or
+someone with one job. Their role can be a Cognito group and nothing more. The group is
+on the token (`cognito:groups`), already verified by the time a controller runs.
+
+```bash
+belt g auth --groups admins,fulfillment   # pool + an aws_cognito_user_group each
+```
+
+```ruby
+class OrdersController < ApplicationController
+  require_cognito_group :admins, :fulfillment            # either group
+  require_cognito_group :admins, only: %i[destroy]       # takes only:/except:
+end
+```
+
+| | |
+|---|---|
+| `require_cognito_group` | class-level guard: **401** signed out, **403** in none of the groups |
+| `require_cognito_group!(*groups)` | the same check, for your own `before_action` |
+| `cognito_group?(*groups)` | is the caller in any of them? |
+| `cognito_groups` | every group on the token |
+
+For anything beyond a controller or two, prefer **default-deny**: one `before_action` in
+`ApplicationController` that refuses unless a table you own says the caller's group may
+run this action. A forgotten `require_cognito_group` on a new controller is an open
+door; a forgotten row in an allowlist is a closed one.
+
+Two things to know:
+
+- **A token keeps the groups it was issued with.** Adding or removing someone in Cognito
+  takes effect when their ID token refreshes (within its lifetime, an hour by default),
+  not on their next request. If that gap matters, ask Cognito
+  (`admin_list_groups_for_user`) instead of the token.
+- **This is separate from `current_user.role`.** `cognito_authenticatable` mirrors one
+  thing onto the record: staff or not, from `admin_groups`. Other groups are not
+  written to the row. Use groups *or* your own role attribute for anything else.
+
+Terraform creates the groups and never their members, for the reason given above.
+
 ## Configuration
 
 Every setting has a working default. An app whose model is `User` and whose staff group
