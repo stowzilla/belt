@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- **`Belt::Inflector.underscore` no longer uses a backtracking regex** (CodeQL
+  `rb/polynomial-redos`, code scanning alert #16). The two `gsub` passes are now one
+  lookaround pattern that matches in linear time. Output is unchanged.
+
 ## 0.6.15
 
 ### Added
