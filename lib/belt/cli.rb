@@ -32,6 +32,7 @@ require_relative 'cli/doctor_command'
 require_relative 'cli/plugin_command'
 require_relative 'cli/explain_command'
 require_relative 'cli/command_registry'
+require_relative 'cli/auth_groups_command'
 
 module Belt
   module CLI
@@ -55,6 +56,7 @@ module Belt
       'explain' => Belt::CLI::ExplainCommand,
       'deploy' => Belt::CLI::DeployCommand,
       'dns' => Belt::CLI::DnsCommand,
+      'auth' => Belt::CLI::AuthGroupsCommand,
       'frontend' => Belt::CLI::FrontendEnvCommand,
       %w[server s] => Belt::CLI::ServerCommand,
       %w[version --version -v] => ->(_args) { puts "Belt #{Belt::VERSION}" },
@@ -178,6 +180,9 @@ module Belt
           db:seed [environment] [--force]              Run config/seeds.rb against an environment
           db:migrate [environment] [--yes]             Run pending db/migrate data migrations
           db:migrate:status [environment]              Show which data migrations have run
+          auth grant <email> <group...> -e <env>      Add a user to Cognito groups
+          auth revoke <email> <group...> -e <env>     Remove a user from Cognito groups
+          auth list -e <env>                          List users and their Cognito groups
           logs [lambda] [-f] [-s 5m] [-e env]         View Lambda function logs
           tasks [-g PATTERN] [-a]                     List available rake tasks
           -T [-g PATTERN] [-a]                        Alias for tasks
@@ -230,6 +235,8 @@ module Belt
           belt db:seed dev01
           belt db:migrate prod          # run pending data migrations against prod
           belt db:migrate:status dev01
+          belt auth grant sam@example.com fulfillment -e dev
+          belt auth list -e dev
       USAGE
     end
 

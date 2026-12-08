@@ -135,8 +135,7 @@ Grant staff by hand — Terraform should create the group but not manage its mem
 that a `terraform apply` can't hand out platform-wide read access:
 
 ```bash
-aws cognito-idp admin-add-user-to-group \
-  --user-pool-id <pool> --username <you> --group-name admins
+belt auth grant you@example.com admins -e prod
 ```
 
 ## Roles from Cognito groups
@@ -147,7 +146,14 @@ on the token (`cognito:groups`), already verified by the time a controller runs.
 
 ```bash
 belt g auth --groups admins,fulfillment   # pool + an aws_cognito_user_group each
+
+belt auth grant sam@example.com fulfillment -e dev    # add someone to a group
+belt auth revoke sam@example.com admins -e dev        # take them out of one
+belt auth list -e dev                                 # every user and their groups
 ```
+
+A person can be in several groups: `grant` only adds the groups named, `revoke` only
+removes the groups named. `--pool NAME` picks a pool when there are several.
 
 ```ruby
 class OrdersController < ApplicationController

@@ -205,8 +205,7 @@ module Belt
         puts ''
         puts "       require_cognito_group :#{@groups.first}   # in a controller"
         puts ''
-        puts '       aws cognito-idp admin-add-user-to-group \\'
-        puts "         --user-pool-id <pool-id> --username your@email.com --group-name #{@groups.first}"
+        puts "       belt auth grant your@email.com #{@groups.first} -e <env>"
         puts ''
         step_num + 1
       end

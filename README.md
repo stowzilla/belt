@@ -301,6 +301,7 @@ end
 | `cognito_admin?` | does the token carry a staff Cognito group? |
 
 `belt generate auth` creates the user pool *and* scaffolds the model and its table.
+`belt auth grant|revoke|list -e <env>` manages who is in which Cognito group.
 Full details — configuration, the `after_cognito_sync` hook, platform staff, and how
 both token shapes are handled — in `belt explain authentication`.
 

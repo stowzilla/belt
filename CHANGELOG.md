@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.16
+
+### Added
+
+- **`belt auth grant`, `revoke` and `list`.** Who is in which Cognito group of an
+  environment's pool, without reaching for `aws cognito-idp`:
+  - `belt auth grant sam@example.com fulfillment -e dev` adds them to the groups
+    named and leaves their other groups alone, so a person can hold several.
+  - `belt auth revoke sam@example.com admins -e dev` removes only the groups named,
+    and warns when that leaves a group with nobody in it.
+  - `belt auth list -e dev` prints every user with their status and groups.
+  The environment is required (`-e` or `BELT_ENV`). The pool comes from the
+  environment's terraform output (the parent's for a nested environment); `--pool NAME`
+  picks one of several and `--pool-id` skips the lookup. An email is resolved to the
+  pool's username; an unknown user or group stops before anything changes.
+  `belt g auth --groups` now prints this instead of the raw `aws` line.
+
 ## 0.6.15
 
 ### Added

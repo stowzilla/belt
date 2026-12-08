@@ -121,7 +121,7 @@ RSpec.describe Belt::CLI::AuthCommand do
 
     it 'says how to gate an action and add someone to a group' do
       expect { described_class.run(['--groups', 'admins']) }
-        .to output(/require_cognito_group :admins.*admin-add-user-to-group/m).to_stdout
+        .to output(/require_cognito_group :admins.*belt auth grant your@email.com admins/m).to_stdout
     end
 
     it 'refuses a name that is not a plain group name, before writing anything' do
