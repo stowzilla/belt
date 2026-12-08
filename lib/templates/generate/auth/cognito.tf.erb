@@ -79,4 +79,15 @@ resource "aws_cognito_user_pool_client" "<%= pool[:name] %>" {
   refresh_token_validity = 30
 }
 
+<% @groups.each_with_index do |group, index| -%>
+# Group "<%= group %>"<%= pool[:label] %> — on the token as cognito:groups. Gate an action on it
+# with `require_cognito_group :<%= group %>`. Terraform makes the group; who is in it is
+# managed outside Terraform, so an apply can never hand out access.
+resource "aws_cognito_user_group" "<%= pool[:name] == 'main' ? '' : "#{pool[:name]}_" %><%= group.tr('-', '_') %>" {
+  name         = "<%= group %>"
+  user_pool_id = aws_cognito_user_pool.<%= pool[:name] %>.id
+  precedence   = <%= index + 1 %>
+}
+
+<% end -%>
 <% end -%>

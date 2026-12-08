@@ -20,6 +20,31 @@ module Belt
     # Every ivar here is listed in ImplicitResponse::FRAMEWORK_IVARS, so an identity
     # resolved mid-action never leaks into a JSON response body.
     module Controller
+      def self.included(base)
+        base.extend(ClassMethods)
+      end
+
+      # Class-level declarations, Rails-style.
+      module ClassMethods
+        # Only callers in one of these Cognito groups reach the action:
+        #
+        #   class OrdersController < ApplicationController
+        #     require_cognito_group :admins, :fulfillment
+        #     require_cognito_group :admins, only: %i[destroy]
+        #   end
+        #
+        # A before_action around #require_cognito_group!: 401 for nobody signed in,
+        # 403 for somebody in none of the groups. Takes before_action's only:/except:.
+        def require_cognito_group(*groups, only: nil, except: nil)
+          names = groups.flatten.map(&:to_s)
+          raise ArgumentError, 'require_cognito_group needs at least one group' if names.empty?
+
+          guard = :"require_cognito_group_#{names.join('_or_')}_#{before_actions.size}!"
+          define_method(guard) { require_cognito_group!(*names) }
+          before_action guard, only: only, except: except
+        end
+      end
+
       # The raw `Authorization` header, however the client cased it.
       def authorization_header
         Claims.authorization_header(event)
@@ -63,6 +88,26 @@ module Belt
       # so that a user's staff status is answerable without a token in hand.
       def cognito_admin?
         cognito_groups.intersect?(belt_authentication_config.admin_groups)
+      end
+
+      # Is the caller in any of these Cognito groups? Groups are the token's, already
+      # verified, so this costs nothing and needs no user model: an app whose roles
+      # are just Cognito groups (admins, fulfillment) can stop here.
+      def cognito_group?(*groups)
+        cognito_groups.intersect?(groups.flatten.map(&:to_s))
+      end
+
+      # Guard for role-by-group. Raises NotAuthenticated (401) when nobody is signed
+      # in and NotAuthorized (403) when they are but hold none of the groups. Call it
+      # from a before_action of your own, or declare it with `require_cognito_group`.
+      #
+      # A token carries the groups it was issued with, so a change in Cognito takes
+      # effect when the token is refreshed, not on the caller's next request.
+      def require_cognito_group!(*groups)
+        raise NotAuthenticated, 'Authentication required' if cognito_claims.nil?
+        return if cognito_group?(*groups)
+
+        raise NotAuthorized, 'Forbidden'
       end
 
       # The user record behind the token on this request, or nil when the request

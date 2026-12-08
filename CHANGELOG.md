@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.15
+
+### Added
+
+- **Roles by Cognito group.** For an app whose roles are just "which group is this
+  person in", with no user table:
+  - `belt g auth --groups admins,fulfillment` writes an `aws_cognito_user_group` per
+    name (per pool) into `cognito.tf`. Terraform makes the groups; who is in them is
+    managed outside Terraform.
+  - Controllers get `require_cognito_group :admins, :fulfillment` (a class-level
+    guard that takes `only:`/`except:`), `require_cognito_group!(*groups)` for your own
+    `before_action`, and `cognito_group?(*groups)`.
+  - `Belt::Authentication::NotAuthorized` maps to **403**, next to
+    `NotAuthenticated`'s 401. A signed-out caller still gets 401.
+  Nothing changes for an app that doesn't use them. See `belt explain authentication`.
+
 ## 0.6.14
 
 ### Fixed
