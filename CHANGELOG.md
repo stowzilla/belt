@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.6.17
+
+### Added
+
+- **`Belt::Ability`: who may do what, in one file.** A CanCan-shaped policy for an app
+  whose roles are Cognito groups:
+
+  ```ruby
+  class Ability < Belt::Ability
+    role :admin, group: :admins do
+      can :manage, :all
+    end
+
+    role :fulfillment do
+      can %i[index show ship buy_label], :orders
+    end
+
+    signed_in { can :session, :users }   # any signed-in person, role or not
+    anyone    { can :create, :webhooks } # no sign-in
+  end
+  ```
+
+  `authorize_with Ability` in `ApplicationController` checks every action of every
+  controller under it before it runs: **401** signed out, **403** not allowed. An
+  action nothing lists is refused, so a new route is closed until someone opens it.
+  A person in several groups may do what any one of their roles may.
+  - Controllers get `can?(:ship, :orders)`, `authorize!`, `current_roles` and
+    `current_ability`. `current_ability.as_json` is the roles, their label and what
+    they add up to, for a frontend to ask the same list the API enforces.
+  - `skip_authorization only: [...]` leaves actions unchecked, and `ability_resource
+    :name` changes what a controller is called in the file.
+  - `Belt::Authentication::NotAuthorized` carries `action`, `resource` and `roles`.
+
+  Nothing changes for an app without `authorize_with`. `require_cognito_group` stays
+  for a controller or two; the record's mirrored `role` is untouched.
+
 ## 0.6.16
 
 ### Added

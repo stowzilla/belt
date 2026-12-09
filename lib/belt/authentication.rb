@@ -7,6 +7,8 @@ require_relative 'authentication/token_verifier'
 require_relative 'authentication/claims'
 require_relative 'authentication/cognito_authenticatable'
 require_relative 'authentication/model_macro'
+require_relative 'inflector'
+require_relative 'ability'
 require_relative 'authentication/controller'
 module Belt
   # Cognito-backed identity for Belt apps.
@@ -37,9 +39,21 @@ module Belt
     # rescue_from mapping (401) applies without any app-level wiring.
     class NotAuthenticated < Belt::AuthenticationError; end
 
-    # Raised when the caller is signed in but their Cognito groups don't allow what
-    # they asked for — see Controller#require_cognito_group!. BeltController maps it
-    # to 403, where NotAuthenticated is 401: "we know who you are, and no".
-    class NotAuthorized < StandardError; end
+    # Raised when the caller is signed in but may not do what they asked for: see
+    # Controller#authorize! and #require_cognito_group!. BeltController maps it to
+    # 403, where NotAuthenticated is 401: "we know who you are, and no".
+    #
+    # From an ability check it carries the action, the resource and the caller's
+    # roles, for an app that rescues it to say something more useful than Forbidden.
+    class NotAuthorized < StandardError
+      attr_reader :action, :resource, :roles
+
+      def initialize(message = 'Forbidden', action: nil, resource: nil, roles: [])
+        super(message)
+        @action = action
+        @resource = resource
+        @roles = roles
+      end
+    end
   end
 end
