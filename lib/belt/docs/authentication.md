@@ -20,7 +20,7 @@ That one line supplies:
 | Attributes | `email`, `name`, `role`, `email_verified`, `last_seen_on` |
 | GSI | `EmailIndex`, for finding a person by address |
 | Class methods | `.sync_from_claims!`, `.for_sub`, `.for_email` |
-| Instance methods | `#admin?`, `#email_verified?` |
+| Instance methods | `#admin?`, `#email_verified?`, and `#roles`, `#role?`, `#can?` on `current_user` |
 
 Controllers get `current_user`, `authenticate_user!`, `user_signed_in?`, and
 `cognito_admin?` with no `include` and no configuration.
@@ -76,12 +76,21 @@ maps to **401**. (Your own guards can also halt by calling a response helper, e.
 
 | Method | |
 |---|---|
-| `current_user` | the user record, or nil. Memoized per request |
+| `current_user` | the user record (or, with no user model, the person on the token), or nil. Memoized per request |
 | `user_signed_in?` | is there a Cognito identity on this request? |
 | `authenticate_user!` | `before_action` guard → 401 |
 | `cognito_admin?` | does the token carry a staff Cognito group? |
 | `cognito_claims` | raw claims, if you really need them |
 | `bearer_token` | the raw `Authorization: Bearer` credential |
+
+### No user model
+
+An app that doesn't declare a `cognito_authenticatable` model still gets a
+`current_user`: a `Belt::Authentication::TokenUser`, read off the token and saved
+nowhere. It answers `id` (the Cognito sub), `email`, `name`, `username`, `admin?` and
+`email_verified?`, plus the roles below. So `authenticate_user!` and `user_signed_in?`
+work there too. Rendered (`@profile = current_user`) it is those fields and nothing else
+from the token.
 
 If your app has a *second* credential scheme — an API key for machine callers, say —
 override `skip_cognito_identity?` to declare that such a request is not a human:
@@ -213,6 +222,19 @@ controller's name (`OrdersController` is `:orders`, `Admin::LineItemsController`
 | `authorize!(:ship, :orders)` | raise unless they may; no arguments asks about the running action |
 | `current_roles` | `[:admin, :fulfillment]`, from the token's groups |
 | `current_ability` | the caller's `Ability`; `as_json` for a frontend |
+| `current_user.roles` | the same roles, on the user |
+| `current_user.role?(:admin)` | do they hold this one? |
+| `current_user.can?(:ship, :orders)` | may they? Always takes the resource |
+
+`current_user` gives the controller's answers: `current_user.roles` is `current_roles`,
+so an app that overrides `current_roles` changes both. They are read when first asked
+for, not when `current_user` is resolved, and they are **not saved**: Cognito stays the
+one place that says who holds what. Which means only the `current_user` of a request
+knows them. A record loaded any other way (`User.find`, a job, the console) has `roles`
+of `[]` and a `can?` that is false, and so does every user in an app with no ability
+file. Inside `after_cognito_sync` the record isn't wired up yet, so roles read as `[]`
+there too. A model that already defines `roles` (or `role?`, `can?`, `cannot?`,
+`ability`) keeps its own.
 
 `current_ability.as_json` is what to hand the frontend, so its menus ask the list the
 API enforces instead of keeping their own:
@@ -259,7 +281,9 @@ Two things to know:
   (`admin_list_groups_for_user`) instead of the token.
 - **This is separate from `current_user.role`.** `cognito_authenticatable` mirrors one
   thing onto the record: staff or not, from `admin_groups`. Other groups are not
-  written to the row, and `current_roles` is read from the token, not the record. Use
+  written to the row, and `current_roles` (so `current_user.roles` too) is read from
+  the token, not the record. `current_user.admin?` is the mirrored staff flag;
+  `current_user.role?(:admin)` is the ability file's role. Use
   groups *or* your own role attribute for anything else.
 
 Terraform creates the groups and never their members, for the reason given above.

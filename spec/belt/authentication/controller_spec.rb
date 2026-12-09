@@ -252,10 +252,54 @@ RSpec.describe Belt::Authentication::Controller do
       expect(subject.current_user).to be_nil
     end
 
-    it 'is nil when the app has no user model' do
-      Belt.configuration.authentication.user_class = 'NoSuchUserModel'
+    describe 'in an app with no user model' do
+      before { Belt.configuration.authentication.user_class = 'NoSuchUserModel' }
 
-      expect(controller(authorizer_event('sub' => 'abc')).current_user).to be_nil
+      it 'is the person on the token' do
+        user = controller(authorizer_event('sub' => 'abc', 'email' => ' Ada@B.com', 'cognito:username' => 'ada',
+                                           'email_verified' => 'true', 'cognito:groups' => 'admins')).current_user
+
+        expect(user).to be_a(Belt::Authentication::TokenUser)
+        expect(user).to have_attributes(id: 'abc', sub: 'abc', email: 'ada@b.com', name: 'ada', username: 'ada',
+                                        admin?: true, email_verified?: true)
+      end
+
+      it 'is nil for an anonymous request, a token with no sub, and a skipped identity' do
+        skipping = Class.new(BeltController::Base) do
+          def skip_cognito_identity?
+            true
+          end
+        end
+
+        expect(controller({}).current_user).to be_nil
+        expect(controller(authorizer_event('email' => 'a@b.com')).current_user).to be_nil
+        expect(controller(authorizer_event('sub' => 'abc'), klass: skipping).current_user).to be_nil
+      end
+
+      it 'makes authenticate_user! work: through signed in, 401 signed out' do
+        signed_in = controller(authorizer_event('sub' => 'abc'), klass: SpecAuthGuardedController).dispatch(:show)
+        signed_out = controller({}, klass: SpecAuthGuardedController).dispatch(:show)
+
+        expect([signed_in[:statusCode], signed_out[:statusCode]]).to eq([200, 401])
+      end
+
+      it 'renders as the identity and nothing else from the token' do
+        event = authorizer_event('sub' => 'abc', 'email' => 'a@b.com', 'cognito:groups' => 'admins',
+                                 'custom:secret' => 'x', 'iss' => 'https://pool')
+        body = JSON.parse(controller(event).dispatch(:show)[:body])
+
+        expect(body).to eq('user' => { 'id' => 'abc', 'email' => 'a@b.com', 'name' => 'a',
+                                       'email_verified' => false, 'admin' => true })
+      end
+    end
+
+    # A class that happens to be called User but never declared cognito_authenticatable
+    # is not the model behind current_user.
+    it 'is the person on the token when the user class is not cognito_authenticatable' do
+      stub_const('SpecPlainUser', Class.new)
+      Belt.configuration.authentication.user_class = 'SpecPlainUser'
+
+      expect(controller(authorizer_event('sub' => 'abc')).current_user).to be_a(Belt::Authentication::TokenUser)
     end
 
     # An app with its own credential scheme can declare "this caller is not a human"

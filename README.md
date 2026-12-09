@@ -295,7 +295,8 @@ end
 
 | | |
 |---|---|
-| `current_user` | the user record, or nil. Memoized per request |
+| `current_user` | the user record (or, with no user model, the person on the token), or nil. Memoized per request |
+| `current_user.roles` | their roles from the ability file, with `role?` and `can?` |
 | `user_signed_in?` | is there a Cognito identity on this request? |
 | `authenticate_user!` | `before_action` guard → 401 |
 | `cognito_admin?` | does the token carry a staff Cognito group? |
