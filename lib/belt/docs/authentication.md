@@ -155,6 +155,85 @@ belt auth list -e dev                                 # every user and their gro
 A person can be in several groups: `grant` only adds the groups named, `revoke` only
 removes the groups named. `--pool NAME` picks a pool when there are several.
 
+### One file for who may do what
+
+```ruby
+# lambda/lib/ability.rb
+class Ability < Belt::Ability
+  role :admin, group: :admins do      # the role "admin" is the group "admins"
+    can :manage, :all
+  end
+
+  role :fulfillment do                # group defaults to the role's name
+    can %i[index show ship buy_label], :orders
+    can :stock, :fusion_parts
+  end
+
+  signed_in do                        # any signed-in person, role or not
+    can :session, :users
+  end
+
+  anyone do                           # no sign-in at all
+    can :create, :shopify_webhooks
+  end
+end
+```
+
+```ruby
+require_relative '../lib/ability'
+
+class ApplicationController < BeltController::Base
+  authorize_with Ability
+end
+```
+
+That line checks every action of every controller under `ApplicationController`
+before it runs. An action is a controller's action name; a resource is the
+controller's name (`OrdersController` is `:orders`, `Admin::LineItemsController` is
+`:line_items`). `:manage` is every action and `:all` is every resource.
+
+- **Closed unless listed.** An action no `can` allows is refused: **401** signed out,
+  **403** signed in. A new controller or action stays closed until someone adds it to
+  the file.
+- **Roles add up.** A person in several groups may do what any one of their roles may.
+  There is no `cannot`.
+- **Declare the widest role first.** Roles are listed and labelled in the order
+  declared.
+- **A route API Gateway leaves open** (`auth: :none`) still reaches the check. List it
+  under `anyone`, or put `skip_authorization only: %i[create]` in its controller.
+- **Nothing is checked without `authorize_with`.** A controller that doesn't inherit
+  from the one that declares it is open, exactly as before.
+
+| | |
+|---|---|
+| `authorize_with Ability` | check every action here and below |
+| `skip_authorization only:/except:` | leave actions unchecked |
+| `ability_resource :orders` | what the file calls this controller, when the class name won't do |
+| `can?(:ship, :orders)` | may the caller? The resource defaults to this controller's |
+| `authorize!(:ship, :orders)` | raise unless they may; no arguments asks about the running action |
+| `current_roles` | `[:admin, :fulfillment]`, from the token's groups |
+| `current_ability` | the caller's `Ability`; `as_json` for a frontend |
+
+`current_ability.as_json` is what to hand the frontend, so its menus ask the list the
+API enforces instead of keeping their own:
+
+```ruby
+{ roles: ['fulfillment'], label: 'Fulfillment',
+  can: { 'users' => ['session'], 'orders' => %w[index show ship buy_label], 'fusion_parts' => ['stock'] } }
+# an admin: can: { 'all' => ['manage'], ... }
+```
+
+The class answers the questions a users screen asks: `Ability.roles`,
+`Ability.group_for(:admin)`, `Ability.roles_for_groups(groups)`, `Ability.label(roles)`.
+
+A refusal raises `Belt::Authentication::NotAuthorized`, which carries `action`,
+`resource` and `roles`. `rescue_from` it to say more than "Forbidden".
+
+`current_roles` reads the token. Override it to get roles some other way, to ask
+Cognito for a token that carries no group yet, say.
+
+### One controller, no file
+
 ```ruby
 class OrdersController < ApplicationController
   require_cognito_group :admins, :fulfillment            # either group
@@ -169,10 +248,8 @@ end
 | `cognito_group?(*groups)` | is the caller in any of them? |
 | `cognito_groups` | every group on the token |
 
-For anything beyond a controller or two, prefer **default-deny**: one `before_action` in
-`ApplicationController` that refuses unless a table you own says the caller's group may
-run this action. A forgotten `require_cognito_group` on a new controller is an open
-door; a forgotten row in an allowlist is a closed one.
+This names the group in every controller and a controller that forgets the line is
+open. Fine for one or two; past that, use the file above.
 
 Two things to know:
 
@@ -182,7 +259,8 @@ Two things to know:
   (`admin_list_groups_for_user`) instead of the token.
 - **This is separate from `current_user.role`.** `cognito_authenticatable` mirrors one
   thing onto the record: staff or not, from `admin_groups`. Other groups are not
-  written to the row. Use groups *or* your own role attribute for anything else.
+  written to the row, and `current_roles` is read from the token, not the record. Use
+  groups *or* your own role attribute for anything else.
 
 Terraform creates the groups and never their members, for the reason given above.
 

@@ -43,6 +43,54 @@ module Belt
           define_method(guard) { require_cognito_group!(*names) }
           before_action guard, only: only, except: except
         end
+
+        # Switch on an ability file (Belt::Ability) for this controller and every
+        # one that inherits from it:
+        #
+        #   class ApplicationController < BeltController::Base
+        #     authorize_with Ability
+        #   end
+        #
+        # Every action is then checked before it runs, and one the ability doesn't
+        # allow is refused: 401 for nobody signed in, 403 for somebody who may not.
+        # A controller without this line, or under no such parent, is not checked.
+        def authorize_with(ability_class)
+          unless ability_class.is_a?(Class) && ability_class <= Belt::Ability
+            raise ArgumentError, 'authorize_with needs a Belt::Ability subclass'
+          end
+
+          @ability_class = ability_class
+          before_action :authorize_action!
+        end
+
+        # The ability class in force here, or nil.
+        def ability_class
+          return @ability_class if defined?(@ability_class) && @ability_class
+
+          superclass.ability_class if superclass.respond_to?(:ability_class)
+        end
+
+        # Leave actions unchecked: a webhook that verifies its own signature, say.
+        # Takes skip_before_action's only:/except:. Prefer `anyone do ... end` in
+        # the ability file, which keeps the list of open routes in one place.
+        def skip_authorization(only: nil, except: nil)
+          skip_before_action :authorize_action!, only: only, except: except
+        end
+
+        # What the ability file calls this controller: :orders for OrdersController,
+        # :line_items for Admin::LineItemsController. Pass a name to change it; a
+        # subclass keeps the name its parent was given.
+        def ability_resource(name = nil)
+          @ability_resource = name.to_sym if name
+          declared_ability_resource ||
+            Belt::Inflector.underscore(self.name.to_s.split('::').last.to_s.delete_suffix('Controller')).to_sym
+        end
+
+        def declared_ability_resource
+          return @ability_resource if defined?(@ability_resource) && @ability_resource
+
+          superclass.declared_ability_resource if superclass.respond_to?(:declared_ability_resource)
+        end
       end
 
       # The raw `Authorization` header, however the client cased it.
@@ -110,6 +158,46 @@ module Belt
         raise NotAuthorized, 'Forbidden'
       end
 
+      # The roles of the person on this request, as the ability file names them:
+      # [:admin], [:admin, :fulfillment], or [] for nobody or no role. They come from
+      # the token's Cognito groups, so a change in Cognito lands when the token is
+      # refreshed. An app that needs it sooner overrides this.
+      def current_roles
+        return @current_roles if defined?(@current_roles)
+
+        ability = self.class.ability_class
+        @current_roles = ability ? ability.roles_for_groups(cognito_groups) : []
+      end
+
+      # The caller's ability (Belt::Ability), or nil without `authorize_with`.
+      def current_ability
+        return @current_ability if defined?(@current_ability)
+
+        @current_ability = self.class.ability_class&.new(current_roles)
+      end
+
+      # May the caller do this? The resource defaults to this controller's, so
+      # `can?(:destroy)` asks about the controller it is called in. False without
+      # an ability file: there is nothing to say yes.
+      def can?(action, resource = self.class.ability_resource)
+        ability = self.class.ability_class
+        return false unless ability
+        return true if ability.public?(action, resource)
+
+        !cognito_claims.nil? && current_ability.can?(action, resource)
+      end
+
+      # Raise unless the caller may do this: NotAuthenticated (401) for nobody
+      # signed in, NotAuthorized (403) for somebody who may not. With no arguments
+      # it asks about the action being run. `authorize_with` runs this before every
+      # action; call it yourself for a finer check inside one.
+      def authorize!(action = action_name, resource = self.class.ability_resource)
+        return if can?(action, resource)
+        raise NotAuthenticated, 'Authentication required' if cognito_claims.nil?
+
+        raise NotAuthorized.new(action: action, resource: resource, roles: current_roles)
+      end
+
       # The user record behind the token on this request, or nil when the request
       # carries no Cognito identity (anonymous, or an app-specific credential such as
       # an API key).
@@ -142,6 +230,11 @@ module Belt
       end
 
       private
+
+      # The before_action `authorize_with` installs.
+      def authorize_action!
+        authorize!
+      end
 
       def resolve_cognito_user
         return nil if skip_cognito_identity?
