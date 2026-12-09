@@ -175,6 +175,15 @@ RSpec.describe Belt::Authentication::Roles do
     it 'keeps it when it was declared after the macro' do
       expect(SpecRolesLateRolesUser.new(id: 'abc', roles: %w[owner]).roles).to eq(%w[owner])
     end
+
+    it 'keeps it when a subclass of a cognito model declares it and runs the macro again' do
+      subclass = Class.new(SpecRolesUser) do
+        cognito_authenticatable
+        attr_accessor :roles
+      end
+
+      expect(subclass.new(id: 'abc', roles: %w[owner]).roles).to eq(%w[owner])
+    end
   end
 end
 

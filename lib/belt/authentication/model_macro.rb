@@ -17,8 +17,9 @@ module Belt
       # @param email_index [String, false] GSI name for email lookups, or false if the
       #   app doesn't need to resolve people by email.
       def cognito_authenticatable(roles: nil, default_role: nil, email_index: nil)
-        own_readers = Roles::READERS.select { |reader| method_defined?(reader) }.to_h do |reader|
-          [reader, instance_method(reader)]
+        own_readers = Roles::READERS.filter_map do |reader|
+          original = method_defined?(reader) && instance_method(reader)
+          [reader, original] if original && original.owner != Roles
         end
         include Belt::Authentication::CognitoAuthenticatable
 
