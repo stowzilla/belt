@@ -5,6 +5,8 @@ require_relative 'configuration'
 require_relative 'authentication/configuration'
 require_relative 'authentication/token_verifier'
 require_relative 'authentication/claims'
+require_relative 'authentication/roles'
+require_relative 'authentication/token_user'
 require_relative 'authentication/cognito_authenticatable'
 require_relative 'authentication/model_macro'
 require_relative 'inflector'
@@ -29,7 +31,9 @@ module Belt
   #
   # Controllers get `current_user`, `authenticate_user!`, `user_signed_in?` and
   # `cognito_admin?` for free (Authentication::Controller is mixed into
-  # BeltController::Base), so a request never has to decode a JWT by hand.
+  # BeltController::Base), so a request never has to decode a JWT by hand. An app
+  # with no user model still gets a `current_user`: the person on the token
+  # (Authentication::TokenUser). Either one knows its roles (Authentication::Roles).
   #
   # Rows are provisioned just-in-time on the first authenticated request. There is no
   # signup endpoint to keep in step with Cognito's hosted UI.

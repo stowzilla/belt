@@ -14,7 +14,9 @@ module Belt
     #   end
     #
     # `current_user` returns a record of the app's user model (see
-    # CognitoAuthenticatable), provisioned just-in-time on first sight. Nothing in a
+    # CognitoAuthenticatable), provisioned just-in-time on first sight, or, in an app
+    # with no such model, the person on the token (TokenUser). Either knows its roles:
+    # `current_user.roles`, `current_user.can?(:ship, :orders)`. Nothing in a
     # controller needs to decode a token, read a claim, or parse a Cognito group.
     #
     # Every ivar here is listed in ImplicitResponse::FRAMEWORK_IVARS, so an identity
@@ -198,12 +200,16 @@ module Belt
         raise NotAuthorized.new(action: action, resource: resource, roles: current_roles)
       end
 
-      # The user record behind the token on this request, or nil when the request
-      # carries no Cognito identity (anonymous, or an app-specific credential such as
-      # an API key).
+      # The user behind the token on this request, or nil when the request carries no
+      # Cognito identity (anonymous, or an app-specific credential such as an API key).
       #
-      # Provisioned on first sight and refreshed only on drift — see
-      # CognitoAuthenticatable.sync_from_claims!. Memoized including the nil.
+      # With a `cognito_authenticatable` model it is that record, provisioned on first
+      # sight and refreshed only on drift — see CognitoAuthenticatable.sync_from_claims!.
+      # Without one it is a TokenUser: the same person, read off the token, not saved.
+      # Memoized including the nil.
+      #
+      # It knows its roles (`current_user.roles`, `.role?`, `.can?`): the same answers
+      # as `current_roles` and `current_ability`, asked on first use. See Roles.
       def current_user
         return @current_user if defined?(@current_user)
 
@@ -242,8 +248,19 @@ module Belt
         claims = cognito_claims
         return nil if claims.nil?
 
+        user = cognito_user_for(claims)
+        # Hand it the way to this request's ability, for `current_user.roles`. Not
+        # asked until something reads a role, so an app whose `current_roles` costs a
+        # lookup doesn't pay for it here.
+        user.with_ability_from { current_ability } if user.respond_to?(:with_ability_from)
+        user
+      end
+
+      # The app's record when it has a `cognito_authenticatable` model, and the person
+      # on the token when it doesn't.
+      def cognito_user_for(claims)
         model = belt_authentication_config.user_class
-        return nil unless model.respond_to?(:sync_from_claims!)
+        return TokenUser.from_claims(claims, admin: cognito_admin?) unless model.respond_to?(:sync_from_claims!)
 
         model.sync_from_claims!(
           sub: claims['sub'],

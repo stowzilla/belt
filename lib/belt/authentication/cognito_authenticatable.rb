@@ -21,6 +21,8 @@ module Belt
     #   * `.sync_from_claims!` — just-in-time provisioning from a token, write-averse
     #     enough to sit on the authenticated request path.
     #   * `#admin?` — platform staff, mirrored from a Cognito group on every request.
+    #   * `#roles`, `#role?`, `#can?` — the ability file's roles, on the record a
+    #     controller hands out as `current_user` (see Roles). Not stored.
     #
     # Options:
     #
@@ -32,6 +34,7 @@ module Belt
     # This concern only owns identity.
     module CognitoAuthenticatable
       extend ActiveSupport::Concern
+      include Roles
 
       # Platform-wide role. `admin` means staff — someone who can see across tenants.
       # Not to be confused with a per-tenant role, which the app models itself.

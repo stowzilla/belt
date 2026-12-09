@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.18
+
+### Added
+
+- **`current_user` knows its roles.**
+
+  ```ruby
+  current_user.roles                 # [:admin, :fulfillment]
+  current_user.role?(:admin)
+  current_user.can?(:ship, :orders)
+  ```
+
+  They are the controller's answers (`current_roles`, `current_ability`), so they follow
+  the ability file and an app's `current_roles` override, and they are read on first
+  use. Nothing is saved on the user: a record loaded outside a request (`User.find`, a
+  job) has no roles and a `can?` that is false, as does any user in an app with no
+  ability file. A model that already defines `roles`, `role?`, `can?`, `cannot?` or
+  `ability` keeps its own.
+
+### Changed
+
+- **An app with no user model now has a `current_user`.** It used to be nil. It is now
+  a `Belt::Authentication::TokenUser`: the person on the token (`id`, `email`, `name`,
+  `username`, `admin?`, `email_verified?`, and the roles above), saved nowhere. So
+  `user_signed_in?` is true and `authenticate_user!` passes for a signed-in caller
+  there, where both used to say nobody. The same goes for an app whose `User` class
+  isn't `cognito_authenticatable`. Still nil for an anonymous request, a token with no
+  `sub`, and `skip_cognito_identity?`. Apps with a `cognito_authenticatable` model get
+  the record, as before.
+
 ## 0.6.17
 
 ### Added
