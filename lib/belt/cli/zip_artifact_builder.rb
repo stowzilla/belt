@@ -15,7 +15,7 @@ module Belt
     # native addons like `sharp` match Lambda. Plain JS directories are zipped
     # as-is. Existing zips are reused when a source hash still matches.
     class ZipArtifactBuilder
-      NODE_DOCKER_IMAGE = 'public.ecr.aws/lambda/nodejs:20-x86_64'
+      NODE_DOCKER_IMAGE = 'public.ecr.aws/lambda/nodejs:24-x86_64'
       ZIP_REF = /(?:filebase64sha256\(\s*|filename\s*=\s*)["']([^"']+\.zip)["']/
 
       def self.build!(project_root: Dir.pwd, infra_dir: 'infrastructure')
