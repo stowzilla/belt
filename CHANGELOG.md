@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.19
+
+### Fixed
+
+- **`belt deploy`, `belt plan`, `belt apply` and `belt destroy` refuse to run when an
+  environment has `terraform.tfvars.example` but no `terraform.tfvars`.** tfvars files
+  are gitignored, so a new clone or git worktree has only the example. Terraform then
+  used the variable defaults (an empty `domain`) and planned to destroy the
+  environment's DNS zone, certificate, API custom domain and CloudFront aliases.
+  Any `TF_VAR_*` environment variable skips the check, so CI that passes its variables
+  that way keeps deploying without a tfvars file.
+
 ## 0.6.18
 
 ### Added
