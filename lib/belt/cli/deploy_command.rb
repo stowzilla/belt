@@ -176,9 +176,10 @@ module Belt
 
       def run
         validate!
+        env_dir = File.join(@infra_dir, @env)
+        TerraformCommand.require_tfvars!(env_dir)
         load_and_apply_env_config!
         run_preflight_checks!
-        env_dir = File.join(@infra_dir, @env)
 
         puts "belt → deploying #{@env} (in #{env_dir}/)\n\n"
 

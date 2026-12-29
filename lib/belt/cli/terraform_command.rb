@@ -45,6 +45,24 @@ module Belt
         nil
       end
 
+      # Refuse to run when the environment has a terraform.tfvars.example but no
+      # terraform.tfvars. tfvars files are gitignored, so a fresh clone or git
+      # worktree has only the example: Terraform then falls back to the variable
+      # defaults (an empty domain, say) and plans to destroy whatever those
+      # variables switched on, such as the DNS zone, certificate and custom domains.
+      def self.require_tfvars!(env_dir)
+        example = File.join(env_dir, 'terraform.tfvars.example')
+        tfvars = File.join(env_dir, 'terraform.tfvars')
+        return if !File.exist?(example) || File.exist?(tfvars)
+
+        abort "Error: #{tfvars} is missing (#{example} is there).\n\n" \
+              "tfvars files are gitignored, so a new clone or git worktree doesn't have it.\n" \
+              "Without it Terraform uses the variable defaults and can plan to destroy\n" \
+              "resources those variables turn on (DNS, certificates, custom domains).\n\n" \
+              "Copy it from your main checkout, or from the example and fill it in:\n  " \
+              "cp <main checkout>/#{tfvars} #{tfvars}"
+      end
+
       def initialize(action, env, extra_args)
         @action = action
         @env = env
@@ -54,9 +72,10 @@ module Belt
 
       def run
         validate!
+        env_dir = File.join(@infra_dir, @env)
+        self.class.require_tfvars!(env_dir) if %w[plan apply destroy].include?(@action)
         apply_env_config!
         build_zip_artifacts! if %w[plan apply].include?(@action)
-        env_dir = File.join(@infra_dir, @env)
         args = ['terraform', @action, *@extra_args]
         puts "belt → #{args.join(' ')}  (in #{env_dir}/)"
         Dir.chdir(env_dir) { exec(*args) }
