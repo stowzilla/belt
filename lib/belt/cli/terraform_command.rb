@@ -50,17 +50,21 @@ module Belt
       # worktree has only the example: Terraform then falls back to the variable
       # defaults (an empty domain, say) and plans to destroy whatever those
       # variables switched on, such as the DNS zone, certificate and custom domains.
-      def self.require_tfvars!(env_dir)
+      # Any TF_VAR_* in the environment skips the check: CI that passes its
+      # variables that way (GitHub Actions vars) has no tfvars file on purpose.
+      def self.require_tfvars!(env_dir, env: ENV)
         example = File.join(env_dir, 'terraform.tfvars.example')
         tfvars = File.join(env_dir, 'terraform.tfvars')
         return if !File.exist?(example) || File.exist?(tfvars)
+        return if env.keys.any? { |key| key.start_with?('TF_VAR_') }
 
         abort "Error: #{tfvars} is missing (#{example} is there).\n\n" \
               "tfvars files are gitignored, so a new clone or git worktree doesn't have it.\n" \
               "Without it Terraform uses the variable defaults and can plan to destroy\n" \
               "resources those variables turn on (DNS, certificates, custom domains).\n\n" \
               "Copy it from your main checkout, or from the example and fill it in:\n  " \
-              "cp <main checkout>/#{tfvars} #{tfvars}"
+              "cp <main checkout>/#{tfvars} #{tfvars}\n\n" \
+              '(Setting the variables as TF_VAR_* environment variables, as CI does, skips this check.)'
       end
 
       def initialize(action, env, extra_args)

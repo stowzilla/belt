@@ -22,8 +22,15 @@ RSpec.describe Belt::CLI::TerraformCommand, '.require_tfvars!' do
   it 'aborts when the example is there and terraform.tfvars is not' do
     touch('terraform.tfvars.example')
 
-    expect { described_class.require_tfvars!(@env_dir) }
+    expect { described_class.require_tfvars!(@env_dir, env: {}) }
       .to raise_error(SystemExit).and output(/terraform\.tfvars is missing/).to_stderr
+  end
+
+  it 'passes when the variables come from TF_VAR_* (CI with no tfvars file)' do
+    touch('terraform.tfvars.example')
+
+    expect { described_class.require_tfvars!(@env_dir, env: { 'TF_VAR_domain' => 'example.com' }) }
+      .not_to raise_error
   end
 
   it 'passes when terraform.tfvars is there' do
